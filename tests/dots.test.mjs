@@ -4,7 +4,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFile
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setImmediate as tick } from 'node:timers/promises';
-import { dotsProvider, parseDotsFile } from '../src/providers/dots.js';
+import { dotsProvider, parseDotsFile, replyHint } from '../src/providers/dots.js';
 import { openHostClient } from '../src/client/factory.js';
 import { HostClientError } from '../src/client/types.js';
 import { HttpHostClient } from '../src/client/host.js';
@@ -90,7 +90,7 @@ test('send appends the user line first, then relays the exact prompt to 가붕�
     assert.equal(rec.id.slice(3, 18), rec.ts.slice(0, 19).replace(/[-:]/g, '').replace('T', '-'));
     assert.equal(grokbot.sent.length, 1);
     assert.equal(grokbot.sent[0].agentId, 'gb-1');
-    assert.equal(grokbot.sent[0].prompt, `[dots-relay id=${rec.id}] 안녕 dots`);
+    assert.equal(grokbot.sent[0].prompt, `[dots-relay id=${rec.id}] 안녕 dots\n\n${replyHint(rec.id)}`);
     assert.equal(grokbot.sent[0].wait, false);
     assert(grokbot.sent[0].fileAtSend.includes(rec.id));
     const other = await dotsProvider.open({ env: { GROK_TUI_DOTS_FILE: file, GROK_TUI_DOTS_RELAY_BOT: 'Ada' }, defaultClient: grokbot });
@@ -204,5 +204,5 @@ test('composite exposes dots as dots:dots and relays through the default client'
     await client.sendPrompt({ agentId: 'dots:dots', prompt: 'hi', wait: false });
     const relayId = fileLines(file).at(-1).id;
     const relayed = await client.getTranscript('relay-1');
-    assert.equal(relayed.at(-1).text, `[dots-relay id=${relayId}] hi`);
+    assert.equal(relayed.at(-1).text, `[dots-relay id=${relayId}] hi\n\n${replyHint(relayId)}`);
 });
