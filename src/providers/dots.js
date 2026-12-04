@@ -66,31 +66,6 @@ export function relayStamp(date = new Date()) {
     };
 }
 
-/** The dots inbox path: GROK_TUI_DOTS_FILE, else ~/.grokbot/inbox/dots.jsonl. */
-export function dotsFile(env = process.env) {
-    return env.GROK_TUI_DOTS_FILE?.trim() || join(homedir(), ".grokbot", "inbox", "dots.jsonl");
-}
-
-/** The line appended to every relayed prompt so dots answers into the inbox directly. */
-export function replyHint(id) {
-    return `(답은 맥북에서 \`~/bin/dots-reply ${id}\`에 본문을 stdin으로 넘겨 보내 주세요.)`;
-}
-
-/** Appends one v1 record in a single write; a "\n" goes first if a previous writer left a partial line. */
-export function appendDotsLine(file, rec) {
-    mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-    let last = "";
-    try {
-        last = readFileSync(file, "utf8").slice(-1);
-    }
-    catch (err) {
-        if (err?.code !== "ENOENT")
-            throw err;
-    }
-    const lead = last && last !== "\n" ? "\n" : "";
-    appendFileSync(file, `${lead}${JSON.stringify(rec)}\n`, { mode: 0o600 });
-}
-
 /**
  * File-backed dots bot. Replies are appended to the JSONL file by Grok Bot over
  * SSH; our prompts are logged there, then relayed through the Grok Bot relay bot.
@@ -134,7 +109,18 @@ export class DotsHostClient {
             throw new HostClientError("unknown", "dots cannot receive images. Remove them with Ctrl+X and send text only.");
         const startedAt = Date.now();
         const { id, ts } = relayStamp();
-        appendDotsLine(this.#file, { v: 1, id, ts, from: "me", role: "user", text: input.prompt });
+        mkdirSync(dirname(this.#file), { recursive: true, mode: 0o700 });
+        let last = "";
+        try {
+            last = readFileSync(this.#file, "utf8").slice(-1);
+        }
+        catch (err) {
+            if (err?.code !== "ENOENT")
+                throw err;
+        }
+        // One write: a "\n" first if a previous writer left a partial line, then JSON + newline.
+        const lead = last && last !== "\n" ? "\n" : "";
+        appendFileSync(this.#file, `${lead}${JSON.stringify({ v: 1, id, ts, from: "me", role: "user", text: input.prompt })}\n`, { mode: 0o600 });
         // The user line stays in the file even if the relay below fails; no retry.
         const kept = `Saved to ${basename(this.#file)} but not delivered.`;
         if (!this.#relayClient)
@@ -149,7 +135,7 @@ export class DotsHostClient {
         // No signal: the shared client would interrupt the relay bot's unrelated run on abort.
         const sent = await this.#relayClient.sendPrompt({
             agentId: bot.id,
-            prompt: `[dots-relay id=${id}] ${input.prompt}\n\n${replyHint(id)}`,
+            prompt: `[dots-relay id=${id}] ${input.prompt}`,
             wait: false,
         });
         if (sent?.accepted === false || (sent?.status ?? "idle") !== "idle")
@@ -168,7 +154,7 @@ export const dotsProvider = {
     async open(options) {
         const env = options.env ?? process.env;
         return new DotsHostClient({
-            file: dotsFile(env),
+            file: env.GROK_TUI_DOTS_FILE?.trim() || join(homedir(), ".grokbot", "inbox", "dots.jsonl"),
             relayBot: env.GROK_TUI_DOTS_RELAY_BOT?.trim() || DEFAULT_RELAY_BOT,
             relayClient: options.defaultClient,
         });
