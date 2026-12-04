@@ -5,8 +5,11 @@ const USAGE = "Usage: grok send --agent NAME [-m TEXT]   (reads the message from
 
 export async function sendOnce({ agent, text, open = openGbotHostClient }) {
     const client = await open();
+    const rows = await client.listAgents();
     const wanted = agent.trim().normalize();
-    const bot = (await client.listAgents()).find((row) => row.id === agent || row.name?.trim().normalize() === wanted);
+    const byName = rows.filter((row) => row.name?.trim().normalize() === wanted);
+    const bot = rows.find((row) => row.id === agent) ?? (byName.length === 1 ? byName[0] : undefined);
+    if (!bot && byName.length > 1) throw new Error(`Grok Bot agent name "${agent}" is ambiguous; use its id.`);
     if (!bot) throw new Error(`Grok Bot agent "${agent}" not found.`);
     const sent = await client.sendPrompt({ agentId: bot.id, prompt: text, wait: false });
     if (sent?.accepted === false) throw new Error(`Grok Bot agent "${bot.name}" did not accept the message (${sent.status ?? "refused"}).`);
@@ -20,12 +23,17 @@ async function readStdin() {
 }
 
 export async function main(args) {
-    const take = (...names) => {
-        const i = args.findIndex((a) => names.includes(a));
-        return i < 0 ? undefined : args.splice(i, 2)[1];
-    };
-    const agent = take("--agent");
-    let text = take("-m", "--message");
+    let agent, text;
+    for (let i = 0; i < args.length; i++) {
+        const flag = args[i], value = args[i + 1];
+        const known = flag === "--agent" || flag === "-m" || flag === "--message";
+        if (!known || value === undefined || (flag === "--agent" && value.startsWith("-")) || (flag === "--agent" ? agent : text) !== undefined) {
+            process.stderr.write(`Invalid or repeated option: ${flag}\n${USAGE}\n`);
+            return 2;
+        }
+        if (flag === "--agent") agent = value; else text = value;
+        i++;
+    }
     if (!agent) {
         process.stderr.write(USAGE + "\n");
         return 2;

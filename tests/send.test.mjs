@@ -24,3 +24,26 @@ test('unknown agent and refused sends are errors', async () => {
     await assert.rejects(sendOnce({ agent: 'nobody', text: 'x', open: fakeClient().open }), /not found/);
     await assert.rejects(sendOnce({ agent: 'AgentDesk', text: 'x', open: fakeClient({ accepted: false, status: 'refused' }).open }), /did not accept/);
 });
+
+test('id wins over a name and duplicate names are rejected', async () => {
+    const open = async () => ({
+        listAgents: async () => [{ id: 'x', name: 'Twin' }, { id: 'y', name: 'Twin' }, { id: 'Twin2', name: 'x' }],
+        sendPrompt: async () => ({ accepted: true }),
+    });
+    assert.equal((await sendOnce({ agent: 'x', text: 't', open })).id, 'x');
+    await assert.rejects(sendOnce({ agent: 'Twin', text: 't', open }), /ambiguous/);
+});
+
+test('bad or repeated options exit 2 before sending', async () => {
+    const { main } = await import('../src/send.js');
+    const write = process.stderr.write;
+    process.stderr.write = () => true;
+    try {
+        assert.equal(await main(['--agent', 'A', '-m']), 2);
+        assert.equal(await main(['--agent', 'A', '--bogus', 'x']), 2);
+        assert.equal(await main(['--agent', 'A', '-m', 'a', '-m', 'b']), 2);
+        assert.equal(await main(['-m', 'hi']), 2);
+    } finally {
+        process.stderr.write = write;
+    }
+});
