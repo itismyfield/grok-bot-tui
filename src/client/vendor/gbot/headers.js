@@ -23,8 +23,13 @@ export function headersFromEnsureSandbox(body) {
   if (!body || typeof body !== "object") return {};
   const mapped = normalizeHeaderMap(body.gatewayHeaders || body.gateway_headers);
   if (Object.keys(mapped).length) return mapped;
+  const out = {};
   const token = body.anyrunNetworkToken || body.anyrun_network_token || body.networkToken;
-  return token ? { "x-anyrun-network-token": String(token) } : {};
+  if (token) out["x-anyrun-network-token"] = String(token);
+  // The route's port token; without it the woken pod answers 404 "could not be routed".
+  const port = body.gatewayPortToken || body.gateway_port_token;
+  if (port) out["x-anyrun-port-token"] = String(port);
+  return out;
 }
 
 export function headersFromEnv() {

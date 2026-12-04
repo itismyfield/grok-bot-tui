@@ -200,12 +200,7 @@ async function refreshGateway(session, state, failedGeneration, signal) {
         throw new GatewayError("Grok Bot active account changed during reconnect; refreshed route discarded.");
       }
       assertGatewayActive(signal);
-      // EnsureSandBox wakes the pod but its route lacks the desktop port token (404); the app route works once awake.
-      let awake = null;
-      if (state.accountKey) {
-        try { awake = sessionFromApp(state.appSessionOptions); } catch { /* fall back to the EnsureSandBox route */ }
-      }
-      Object.assign(session, awake ?? fresh);
+      Object.assign(session, fresh);
       state.generation++;
     };
     state.pending = refresh().finally(() => { state.pending = null; });

@@ -27,7 +27,7 @@ function fixtureHome() {
     return home;
 }
 
-test('after waking a hibernated pod the retry keeps the desktop port token', async () => {
+test('after waking a hibernated pod the retry uses the EnsureSandBox route and its port token', async () => {
     const appSessionOptions = { home: fixtureHome(), platform: 'darwin', getKeychainPassword: () => PASSWORD };
     const session = await connectGateway({ appSessionOptions });
     const seen = [];
@@ -36,12 +36,12 @@ test('after waking a hibernated pod the retry keeps the desktop port token', asy
         const path = new URL(url).pathname;
         seen.push(path);
         if (path.endsWith('/EnsureSandBox')) {
-            return new Response(JSON.stringify({ gatewayUrl: 'http://127.0.0.1:9', gatewayToken: 'fresh-token' }), { status: 200 });
+            return new Response(JSON.stringify({ gatewayUrl: 'http://127.0.0.1:9', gatewayToken: 'fresh-token', gatewayPortToken: 'fresh-port' }), { status: 200 });
         }
         if (seen.filter((p) => p === '/api/listAgents').length === 1) {
             return new Response('', { status: 417, headers: { 'x-anyrun-error-source': 'anyrun-proxy', 'x-anyrun-failure-reason': 'pod_hibernated' } });
         }
-        const routed = init.headers['x-anyrun-port-token'] === 'port-token';
+        const routed = init.headers['x-anyrun-port-token'] === 'fresh-port' && init.headers.authorization === 'Bearer fresh-token';
         return new Response(routed ? '[]' : 'The request could not be routed', { status: routed ? 200 : 404 });
     };
     try {
