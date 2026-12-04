@@ -110,8 +110,17 @@ export class DotsHostClient {
         const startedAt = Date.now();
         const { id, ts } = relayStamp();
         mkdirSync(dirname(this.#file), { recursive: true, mode: 0o700 });
-        // One write of JSON + newline, so readers never see our line half-terminated.
-        appendFileSync(this.#file, `${JSON.stringify({ v: 1, id, ts, from: "me", role: "user", text: input.prompt })}\n`, { mode: 0o600 });
+        let last = "";
+        try {
+            last = readFileSync(this.#file, "utf8").slice(-1);
+        }
+        catch (err) {
+            if (err?.code !== "ENOENT")
+                throw err;
+        }
+        // One write: a "\n" first if a previous writer left a partial line, then JSON + newline.
+        const lead = last && last !== "\n" ? "\n" : "";
+        appendFileSync(this.#file, `${lead}${JSON.stringify({ v: 1, id, ts, from: "me", role: "user", text: input.prompt })}\n`, { mode: 0o600 });
         // The user line stays in the file even if the relay below fails; no retry.
         const kept = `Saved to ${basename(this.#file)} but not delivered.`;
         if (!this.#relayClient)
@@ -120,6 +129,9 @@ export class DotsHostClient {
         const bot = (await this.#relayClient.listAgents()).find((row) => row.name.trim().normalize() === wanted || row.id === wanted);
         if (!bot)
             throw new HostClientError("unknown", `Relay bot "${this.#relayBot}" not found in Grok Bot (set GROK_TUI_DOTS_RELAY_BOT). ${kept}`);
+        // Aborted before the relay (e.g. during the lookup): skip it and keep the local line.
+        if (input.signal?.aborted)
+            return { accepted: true, status: "cancelled", elapsedMs: Date.now() - startedAt };
         // No signal: the shared client would interrupt the relay bot's unrelated run on abort.
         const sent = await this.#relayClient.sendPrompt({
             agentId: bot.id,

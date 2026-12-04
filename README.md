@@ -139,7 +139,9 @@ The JSDoc typedefs in `src/providers/index.js` are the reference. Throw
   `members[].id` and turn `speakerId` get the same prefix. The composite client
   (`src/providers/composite.js`) remembers which provider listed each id and
   routes calls there with the original id, so a provider only ever sees its own
-  ids. Ids not listed yet (before the first roster) go to the default provider.
+  ids. An id not listed yet (e.g. opened from the cached roster before the first
+  refresh) routes by its prefix if that names an enabled provider, else to the
+  default provider.
 - A default-provider id that happens to look prefixed (say `dots:x`) stays with
   the default provider. If another provider's prefixed id equals a default id,
   that other row is skipped.
@@ -187,7 +189,8 @@ the TUI appends your prompts. Each line is one UTF-8 JSON object:
 Only newline-terminated lines are read, so a line the writer is still
 appending appears once its newline lands. Malformed lines are skipped. The
 chat's normal polling re-reads the file, so new replies appear without a file
-watcher. The TUI writes each line, newline included, in a single append.
+watcher. The TUI writes each line, newline included, in a single append, and
+starts it with a newline if the file does not already end with one.
 
 Sending a prompt:
 
@@ -196,8 +199,9 @@ Sending a prompt:
 3. Send `[dots-relay id=<relay id>] <text>` to the Grok Bot bot named `가붕이`
    (`GROK_TUI_DOTS_RELAY_BOT` overrides) through the open Grok Bot client,
    without waiting for a reply. The answer arrives later as a `from: "dots"` line.
-   Ctrl+C does not cancel this short relay send, because cancelling would
-   interrupt whatever `가붕이` is running.
+   Ctrl+C before this step (e.g. during the `가붕이` lookup) skips the relay and
+   keeps the line. Once the relay send starts, Ctrl+C does not cancel it, because
+   cancelling would interrupt whatever `가붕이` is running.
 
 If the relay bot is missing, the send fails or the relay is not accepted, the
 error is shown and the user line stays in the file; nothing is retried. Image

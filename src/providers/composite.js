@@ -52,11 +52,12 @@ export class CompositeHostClient {
         const known = this.#routes.get(agentId);
         if (known)
             return known;
-        // Not listed yet (e.g. before the first roster): ids belong to the default provider.
-        const member = this.#members.find((row) => !row.prefix);
+        // Not listed yet (e.g. opened from the roster cache): route by a secondary prefix, else default.
+        const member = this.#members.find((row) => row.prefix && agentId.startsWith(row.prefix))
+            ?? this.#members.find((row) => !row.prefix);
         if (!member)
             throw new HostClientError("unknown", `No provider for agent "${agentId}".`);
-        return { member, localId: agentId };
+        return { member, localId: agentId.slice(member.prefix.length) };
     }
     async listAgents() {
         const lists = await Promise.all(this.#members.map(async (member) => {

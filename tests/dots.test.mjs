@@ -154,6 +154,33 @@ test('a relay that is not accepted surfaces an error and keeps the user line', a
     assert.deepEqual(fileLines(file).map((rec) => rec.text), ['refused']);
 });
 
+test('our append never glues onto a partial line left by another writer', async (t) => {
+    const file = tempFile(t);
+    mkdirSync(dirname(file));
+    writeFileSync(file, line('w1', 'assistant', 'cut off'));
+    const client = await dotsProvider.open({ env: { GROK_TUI_DOTS_FILE: file }, defaultClient: fakeGrokbot(file) });
+    await client.sendPrompt({ agentId: 'dots', prompt: 'first' });
+    await client.sendPrompt({ agentId: 'dots', prompt: 'second' });
+    const content = readFileSync(file, 'utf8');
+    assert(!content.includes('\n\n'));
+    assert.deepEqual(fileLines(file).map((rec) => rec.text), ['cut off', 'first', 'second']);
+    assert.deepEqual(parseDotsFile(content).map((turn) => turn.text), ['cut off', 'first', 'second']);
+});
+
+test('abort during the relay bot lookup skips the relay and keeps the user line', async (t) => {
+    const file = tempFile(t);
+    const grokbot = fakeGrokbot(file);
+    const controller = new AbortController();
+    const list = grokbot.listAgents;
+    grokbot.listAgents = async () => { controller.abort(); return list(); };
+    const client = await dotsProvider.open({ env: { GROK_TUI_DOTS_FILE: file }, defaultClient: grokbot });
+    const result = await client.sendPrompt({ agentId: 'dots', prompt: 'never mind', wait: false, signal: controller.signal });
+    assert.equal(result.accepted, true);
+    assert.equal(result.status, 'cancelled');
+    assert.equal(grokbot.sent.length, 0);
+    assert.deepEqual(fileLines(file).map((rec) => rec.text), ['never mind']);
+});
+
 test('image attachments are rejected before anything is written', async (t) => {
     const file = tempFile(t);
     const grokbot = fakeGrokbot(file);

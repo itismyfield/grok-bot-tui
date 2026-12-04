@@ -105,20 +105,28 @@ test('composite routes listed ids and strips the prefix before calling the provi
 test('default ids that look prefixed stay with the default provider', async () => {
     const calls = [];
     const main = [{ id: 'dots:x', name: 'X', isGroup: false }, { id: 'dots:d1', name: 'Clash', isGroup: false }];
-    const providers = [fakeProvider('grokbot', main, calls), fakeProvider('dots', DOTS, calls)];
-    const fresh = await openComposite(providers, 'grokbot', {});
-    await fresh.getTranscript('dots:room');
-    const client = await openComposite(providers, 'grokbot', {});
+    const client = await openComposite([fakeProvider('grokbot', main, calls), fakeProvider('dots', DOTS, calls)], 'grokbot', {});
     const roster = await client.listAgents();
     assert.deepEqual(roster.map((agent) => [agent.id, agent.name]), [['dots:x', 'X'], ['dots:d1', 'Clash'], ['dots:room', 'Room']]);
     await client.getTranscript('dots:x');
     await client.getTranscript('dots:d1');
     await client.getTranscript('dots:room');
     assert.deepEqual(calls.map(([id, , agentId]) => [id, agentId]), [
-        ['grokbot', 'dots:room'], // before the first roster, unknown ids go to the default provider
         ['grokbot', 'dots:x'],
         ['grokbot', 'dots:d1'],
         ['dots', 'room'],
+    ]);
+});
+
+test('before the first roster, a cached id routes by provider prefix, else to the default', async () => {
+    const calls = [];
+    const client = await openComposite([fakeProvider('grokbot', MAIN, calls), fakeProvider('dots', DOTS, calls)], 'grokbot', {});
+    await client.getTranscript('dots:dots');
+    await client.sendPrompt({ agentId: 'dots:dots', prompt: 'cold', wait: false });
+    await client.getTranscript('uuid-a');
+    await client.getTranscript('other:x');
+    assert.deepEqual(calls.map(([id, , agentId]) => [id, agentId]), [
+        ['dots', 'dots'], ['dots', 'dots'], ['grokbot', 'uuid-a'], ['grokbot', 'other:x'],
     ]);
 });
 
