@@ -94,6 +94,64 @@ Kitty-capable terminals render full-color avatars; other terminals use the image
 library's fallback. The UI uses an alternate screen. This repository does not
 modify Rex, Codex or Claude Code.
 
+## Providers
+
+The lobby can gather bots from several backends ("providers"). Grok Bot
+(`grokbot`) is the default provider; `mock` is the offline demo. Choose the
+enabled providers with a comma list:
+
+```sh
+GROK_TUI_PROVIDERS=grokbot npm start        # default
+GROK_TUI_PROVIDERS=grokbot,mock npm start   # demo bots next to your real ones
+```
+
+`--mock` (or `GROK_TUI_MOCK=1`) makes `mock` the default provider in place of
+`grokbot`; other listed providers still open. An unknown id stops at the error
+screen with the list of known ids.
+
+### Contract
+
+A provider is an object `{ id, label, open(options) }`. `open` receives
+`{ config, token, env, mock, mockOptions, fetch }` and resolves to a host client:
+
+| Member | Returns |
+| --- | --- |
+| `listAgents()` | Rows `{ id, name, isGroup, title?, memberIds?, members?, isRunning?, isComposingMessage? }` |
+| `getTranscript(agentId, limit, { hydrate })` | Recent turns `{ id, role, speaker, speakerId?, text, timestampMs?, images?, reactions? }` |
+| `hydrateTranscript(agentId, turns)` | Turns with local image paths filled in (return them unchanged if not needed) |
+| `sendPrompt({ agentId, prompt, images, wait, timeoutMs, signal })` | `{ accepted, status: "idle" \| "cancelled" \| "timeout", reply?, elapsedMs }` |
+| `interrupt(agentId)` | `{ hadActiveRun }` |
+| `source`, `rosterCacheKey?` | A short label, and an optional key for the warm-lobby roster cache |
+
+The JSDoc typedefs in `src/providers/index.js` are the reference. Throw
+`HostClientError` (`src/client/types.js`) for messages the error screen should show.
+
+### Agent ids and routing
+
+- Agents of the default provider keep their ids exactly, so colors, avatars,
+  reply times, image paths and the roster cache carry over unchanged.
+- Agents of any other provider are shown as `<providerId>:<id>`; `memberIds`,
+  `members[].id` and turn `speakerId` get the same prefix. The composite client
+  (`src/providers/composite.js`) routes calls by that prefix and strips it, so a
+  provider only ever sees its own ids.
+- With only the default provider open, the TUI gets that provider's client
+  directly, so behavior is the same as a single-provider build.
+- If the default provider fails to open or list, the error screen appears as
+  before. Any other provider that fails is skipped: its bots are omitted and the
+  rest keep working.
+
+### Adding a provider
+
+1. Create `src/providers/<id>.js` exporting a provider object. Use a lowercase
+   `id` without `:`; it is both the env name and the agent id prefix. Put a large
+   transport in `src/client/` and keep the provider module thin.
+2. Register it in `PROVIDERS` in `src/providers/index.js`.
+3. Enable it: `GROK_TUI_PROVIDERS=grokbot,<id> npm start`.
+4. Add `tests/<id>.test.mjs` (node:test) covering `open`, `listAgents`,
+   `getTranscript`, `sendPrompt` and `interrupt` against local fixtures, with no
+   network. Prefixing and routing are covered in `tests/providers.test.mjs`.
+5. Document any provider-specific env or files in this section.
+
 ## Development
 
 ```sh

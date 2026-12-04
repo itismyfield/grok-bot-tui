@@ -15,7 +15,8 @@ function printHelp() {
         "  --agent NAME Open this agent if it exists (name or id)",
         "  --help       Show this help",
         "",
-        "Env: GROKBOT_GATEWAY_URL, GROKBOT_GATEWAY_TOKEN, GROK_TUI_DEFAULT_AGENT, GROK_TUI_MOCK=1",
+        "Env: GROKBOT_GATEWAY_URL, GROKBOT_GATEWAY_TOKEN, GROK_TUI_DEFAULT_AGENT, GROK_TUI_MOCK=1,",
+        "     GROK_TUI_PROVIDERS=grokbot[,id...]",
         "This is not an official API. See README.md.",
         "",
     ].join("\n"));
