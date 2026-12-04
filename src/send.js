@@ -34,7 +34,7 @@ export async function main(args) {
         if (flag === "--agent") agent = value; else text = value;
         i++;
     }
-    if (!agent) {
+    if (!agent?.trim()) {
         process.stderr.write(USAGE + "\n");
         return 2;
     }

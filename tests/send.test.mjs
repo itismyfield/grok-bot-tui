@@ -27,7 +27,7 @@ test('unknown agent and refused sends are errors', async () => {
 
 test('id wins over a name and duplicate names are rejected', async () => {
     const open = async () => ({
-        listAgents: async () => [{ id: 'x', name: 'Twin' }, { id: 'y', name: 'Twin' }, { id: 'Twin2', name: 'x' }],
+        listAgents: async () => [{ id: 'Twin2', name: 'x' }, { id: 'x', name: 'Twin' }, { id: 'y', name: 'Twin' }],
         sendPrompt: async () => ({ accepted: true }),
     });
     assert.equal((await sendOnce({ agent: 'x', text: 't', open })).id, 'x');
@@ -43,6 +43,7 @@ test('bad or repeated options exit 2 before sending', async () => {
         assert.equal(await main(['--agent', 'A', '--bogus', 'x']), 2);
         assert.equal(await main(['--agent', 'A', '-m', 'a', '-m', 'b']), 2);
         assert.equal(await main(['-m', 'hi']), 2);
+        assert.equal(await main(['--agent', ' ', '-m', 'hi']), 2);
     } finally {
         process.stderr.write = write;
     }
