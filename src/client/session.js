@@ -67,10 +67,10 @@ export function encryptedPayloadFromDescriptor(wrapped) {
         throw new Error("Grok Bot gateway descriptor is missing an encrypted payload.");
     }
     const version = wrapped.version;
-    if (version != null && version !== 1 && version !== 2 && version !== 3) {
+    if (version != null && version !== 1 && version !== 2 && version !== 3 && version !== 4) {
         throw new Error(`Unsupported Grok Bot gateway descriptor version ${String(version)}.`);
     }
-    if (version === 2 || version === 3)
+    if (version === 2 || version === 3 || version === 4)
         return encryptedFromV2Entries(wrapped.entries);
     if (typeof wrapped.encrypted === "string" && wrapped.encrypted.length > 0)
         return wrapped.encrypted;
