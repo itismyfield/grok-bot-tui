@@ -29,7 +29,7 @@ test('a reply lands as a dots assistant turn tied to the relay id', (t) => {
     assert.deepEqual([turns[1].id, turns[1].role, turns[1].speaker, turns[1].text], [id, 'assistant', 'dots', '답입니다\n둘째 줄']);
     const rec = JSON.parse(readFileSync(file, 'utf8').trim().split('\n')[1]);
     assert.equal(rec.reply_to, USER_ID);
-    assert.notEqual(id, USER_ID);
+    assert.match(id, /^dp-\d{8}-\d{6}-[0-9a-f]{4}$/);
 });
 
 test('a partial last line gets a newline before the reply so both stay readable', (t) => {

@@ -18,9 +18,11 @@ export function appendReply({ file, replyTo, text, now = new Date() }) {
     }
     if (!parseDotsFile(content).some((turn) => turn.id === replyTo && turn.role === "user"))
         throw new Error(`relay id ${replyTo} is not in ${file}; copy the id from the [dots-relay id=…] line.`);
+    // "dp-" keeps reply ids apart from relay ids ("dr-") stamped in the same second.
     const { id, ts } = relayStamp(now);
-    appendDotsLine(file, { v: 1, id, ts, from: "dots", role: "assistant", text, reply_to: replyTo });
-    return id;
+    const replyId = id.replace(/^dr-/, "dp-");
+    appendDotsLine(file, { v: 1, id: replyId, ts, from: "dots", role: "assistant", text, reply_to: replyTo });
+    return replyId;
 }
 
 async function readStdin() {
