@@ -82,22 +82,23 @@ export class CompositeHostClient {
 }
 
 /**
- * Open every provider. A default-provider failure is thrown as before; any
- * other failure drops that provider. Default alone is returned unwrapped.
+ * Open the default provider first (its failure is thrown as before), then the
+ * others with `options.defaultClient`; a failing other is dropped.
  */
 export async function openComposite(providers, defaultId, options) {
-    const results = await Promise.allSettled(providers.map((provider) => provider.open(options)));
-    const opened = [];
+    const main = providers.find((provider) => provider.id === defaultId);
+    const defaultClient = main ? await main.open(options) : undefined;
+    const others = providers.filter((provider) => provider !== main);
+    const results = await Promise.allSettled(others.map((provider) => provider.open({ ...options, defaultClient })));
+    const opened = defaultClient ? [{ id: defaultId, client: defaultClient }] : [];
     for (const [index, result] of results.entries()) {
-        const id = providers[index].id;
         if (result.status === "fulfilled")
-            opened.push({ id, client: result.value });
-        else if (id === defaultId)
-            throw result.reason;
+            opened.push({ id: others[index].id, client: result.value });
     }
     if (opened.length === 0)
         throw results[0].reason;
-    if (opened.length === 1 && opened[0].id === defaultId)
-        return opened[0].client;
+    // Default alone is returned unwrapped so ids and behavior match a single-provider build.
+    if (opened.length === 1 && defaultClient)
+        return defaultClient;
     return new CompositeHostClient(opened, defaultId);
 }

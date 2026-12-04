@@ -97,11 +97,13 @@ modify Rex, Codex or Claude Code.
 ## Providers
 
 The lobby can gather bots from several backends ("providers"). Grok Bot
-(`grokbot`) is the default provider; `mock` is the offline demo. Choose the
-enabled providers with a comma list:
+(`grokbot`) is the default provider; `mock` is the offline demo and `dots` is
+a file-backed bot (see [the dots example](#example-dots)). Choose the enabled
+providers with a comma list:
 
 ```sh
 GROK_TUI_PROVIDERS=grokbot npm start        # default
+GROK_TUI_PROVIDERS=grokbot,dots npm start   # add dots
 GROK_TUI_PROVIDERS=grokbot,mock npm start   # demo bots next to your real ones
 ```
 
@@ -112,7 +114,10 @@ screen with the list of known ids.
 ### Contract
 
 A provider is an object `{ id, label, open(options) }`. `open` receives
-`{ config, token, env, mock, mockOptions, fetch }` and resolves to a host client:
+`{ config, token, env, mock, mockOptions, fetch, defaultClient }` and resolves
+to a host client. The default provider opens first; every other provider gets
+its client as `defaultClient` (with unprefixed ids), so it can reuse that
+session instead of opening a second one.
 
 | Member | Returns |
 | --- | --- |
@@ -151,6 +156,43 @@ The JSDoc typedefs in `src/providers/index.js` are the reference. Throw
    `getTranscript`, `sendPrompt` and `interrupt` against local fixtures, with no
    network. Prefixing and routing are covered in `tests/providers.test.mjs`.
 5. Document any provider-specific env or files in this section.
+
+### Example: dots
+
+`dots` (`src/providers/dots.js`, tests in `tests/dots.test.mjs`) is a
+ChatGPT-based bot reached through Grok Bot. It shows up as one bot, `dots`
+(agent id `dots:dots`). Enable it with `GROK_TUI_PROVIDERS=grokbot,dots`.
+
+The transcript is the append-only file `~/.grokbot/inbox/dots.jsonl`
+(`GROK_TUI_DOTS_FILE` overrides). Grok Bot appends replies to it over SSH and
+the TUI appends your prompts. Each line is one UTF-8 JSON object:
+
+| Field | Required | Value |
+| --- | --- | --- |
+| `v` | yes | `1` |
+| `id` | yes | Unique line id; a repeated id is ignored (first wins) |
+| `ts` | yes | ISO-8601 in KST, e.g. `2026-12-04T15:30:12+09:00` |
+| `from` | yes | `"dots"` for replies, `"me"` for lines this TUI sends |
+| `role` | yes | `"assistant"` or `"user"` |
+| `text` | yes | Message text |
+| `reply_to` | no | Relay id this reply answers |
+| `ref` | no | Free-form reference |
+| `attachments` | no | `[{ "path": "/Users/…/.grokbot/inbox/dots-files/<name>", "mime": "image/png" }]`, shown as images |
+
+Malformed lines are skipped. The chat's normal polling re-reads the file, so new
+replies appear without a file watcher.
+
+Sending a prompt:
+
+1. Create a relay id `dr-YYYYMMDD-HHMMSS-<4 hex>` (KST).
+2. Append `{"v":1,"id":<relay id>,"ts":<KST ISO>,"from":"me","role":"user","text":<text>}`.
+3. Send `[dots-relay id=<relay id>] <text>` to the Grok Bot bot named `가붕이`
+   (`GROK_TUI_DOTS_RELAY_BOT` overrides) through the open Grok Bot client,
+   without waiting for a reply. The answer arrives later as a `from: "dots"` line.
+
+If the relay bot is missing or the send fails, the error is shown and the user
+line stays in the file; nothing is retried. Image attachments are rejected.
+`interrupt` does nothing.
 
 ## Development
 
