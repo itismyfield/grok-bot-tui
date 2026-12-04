@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+for (const key of ['GROK_BOT_GATEWAY_HEADERS', 'GROK_BOT_GATEWAY_URL', 'GROK_BOT_GATEWAY_TOKEN', 'CURSOR_ACCESS_TOKEN']) delete process.env[key];
 process.env.GROK_BOT_TEST = '1';
 process.env.CURSOR_API_BASE_URL = 'http://127.0.0.1:9';
 const { connectGateway, gatewayCall } = await import('../src/client/vendor/gbot/gateway.js');
