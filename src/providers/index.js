@@ -1,6 +1,5 @@
 import { HostClientError } from "../client/types.js";
 import { openComposite } from "./composite.js";
-import { dotsProvider } from "./dots.js";
 import { grokbotProvider } from "./grokbot.js";
 import { mockProvider } from "./mock.js";
 
@@ -77,7 +76,7 @@ export function checkProviderIds(providers) {
 }
 
 /** @type {Provider[]} Register new providers here. */
-export const PROVIDERS = checkProviderIds([grokbotProvider, mockProvider, dotsProvider]);
+export const PROVIDERS = checkProviderIds([grokbotProvider, mockProvider]);
 
 export const PROVIDERS_ENV_KEY = "GROK_TUI_PROVIDERS";
 
