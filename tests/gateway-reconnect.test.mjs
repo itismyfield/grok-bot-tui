@@ -34,11 +34,11 @@ test('after waking a hibernated pod the retry uses the EnsureSandBox route and i
     const realFetch = globalThis.fetch;
     globalThis.fetch = async (url, init) => {
         const path = new URL(url).pathname;
-        seen.push(path);
+        seen.push(path.endsWith('/EnsureSandBox') ? path : new URL(url).host + path);
         if (path.endsWith('/EnsureSandBox')) {
-            return new Response(JSON.stringify({ gatewayUrl: 'http://127.0.0.1:9', gatewayToken: 'fresh-token', gatewayPortToken: 'fresh-port' }), { status: 200 });
+            return new Response(JSON.stringify({ gatewayUrl: 'http://127.0.0.1:10', gatewayToken: 'fresh-token', gatewayPortToken: 'fresh-port', gatewayHeaders: { 'x-anyrun-network-token': 'net' } }), { status: 200 });
         }
-        if (seen.filter((p) => p === '/api/listAgents').length === 1) {
+        if (seen.filter((p) => p.endsWith('/api/listAgents')).length === 1) {
             return new Response('', { status: 417, headers: { 'x-anyrun-error-source': 'anyrun-proxy', 'x-anyrun-failure-reason': 'pod_hibernated' } });
         }
         const routed = init.headers['x-anyrun-port-token'] === 'fresh-port' && init.headers.authorization === 'Bearer fresh-token';
@@ -46,7 +46,7 @@ test('after waking a hibernated pod the retry uses the EnsureSandBox route and i
     };
     try {
         assert.deepEqual(await gatewayCall(session, 'listAgents', {}), []);
-        assert.deepEqual(seen, ['/api/listAgents', '/aiserver.v1.GrokBotService/EnsureSandBox', '/api/listAgents']);
+        assert.deepEqual(seen, ['127.0.0.1:9/api/listAgents', '/aiserver.v1.GrokBotService/EnsureSandBox', '127.0.0.1:10/api/listAgents']);
     } finally {
         globalThis.fetch = realFetch;
     }
