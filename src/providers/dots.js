@@ -38,7 +38,8 @@ function turnFromLine(rec) {
 export function parseDotsFile(content) {
     const seen = new Set();
     const turns = [];
-    for (const line of content.split("\n")) {
+    // Only newline-terminated lines: a trailing segment may still be mid-append over SSH.
+    for (const line of content.split("\n").slice(0, -1)) {
         let rec;
         try {
             rec = JSON.parse(line);
@@ -109,6 +110,7 @@ export class DotsHostClient {
         const startedAt = Date.now();
         const { id, ts } = relayStamp();
         mkdirSync(dirname(this.#file), { recursive: true, mode: 0o700 });
+        // One write of JSON + newline, so readers never see our line half-terminated.
         appendFileSync(this.#file, `${JSON.stringify({ v: 1, id, ts, from: "me", role: "user", text: input.prompt })}\n`, { mode: 0o600 });
         // The user line stays in the file even if the relay below fails; no retry.
         const kept = `Saved to ${basename(this.#file)} but not delivered.`;
@@ -118,13 +120,15 @@ export class DotsHostClient {
         const bot = (await this.#relayClient.listAgents()).find((row) => row.name.trim().normalize() === wanted || row.id === wanted);
         if (!bot)
             throw new HostClientError("unknown", `Relay bot "${this.#relayBot}" not found in Grok Bot (set GROK_TUI_DOTS_RELAY_BOT). ${kept}`);
+        // No signal: the shared client would interrupt the relay bot's unrelated run on abort.
         const sent = await this.#relayClient.sendPrompt({
             agentId: bot.id,
             prompt: `[dots-relay id=${id}] ${input.prompt}`,
             wait: false,
-            signal: input.signal,
         });
-        return { accepted: sent.accepted !== false, status: sent.status, elapsedMs: Date.now() - startedAt };
+        if (sent?.accepted === false || (sent?.status ?? "idle") !== "idle")
+            throw new HostClientError("unknown", `Relay bot "${bot.name}" did not accept the message. ${kept}`);
+        return { accepted: true, status: "idle", elapsedMs: Date.now() - startedAt };
     }
     async interrupt(_agentId) {
         return { hadActiveRun: false };

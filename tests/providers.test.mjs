@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openComposite } from '../src/providers/composite.js';
-import { enabledProviderIds } from '../src/providers/index.js';
+import { PROVIDERS, checkProviderIds, enabledProviderIds } from '../src/providers/index.js';
 import { openHostClient } from '../src/client/factory.js';
 import { MockHostClient } from '../src/client/mock.js';
 import { HostClientError } from '../src/client/types.js';
@@ -77,9 +77,10 @@ test('composite merges rosters and prefixes only non-default agents', async () =
     assert.equal(client.rosterCacheKey, 'grokbotkey-dots');
 });
 
-test('composite routes by prefix and strips it before calling the provider', async () => {
+test('composite routes listed ids and strips the prefix before calling the provider', async () => {
     const calls = [];
     const client = await openComposite([fakeProvider('grokbot', MAIN, calls), fakeProvider('dots', DOTS, calls)], 'grokbot', {});
+    await client.listAgents();
     const dotsTurns = await client.getTranscript('dots:d1', 20, { hydrate: false });
     assert.equal(dotsTurns[0].speakerId, 'dots:d1');
     assert.equal(dotsTurns[1].speakerId, undefined);
@@ -99,6 +100,31 @@ test('composite routes by prefix and strips it before calling the provider', asy
         ['grokbot', 'sendPrompt', 'uuid-a', 'hey', undefined],
         ['grokbot', 'interrupt', 'uuid-a'],
     ]);
+});
+
+test('default ids that look prefixed stay with the default provider', async () => {
+    const calls = [];
+    const main = [{ id: 'dots:x', name: 'X', isGroup: false }, { id: 'dots:d1', name: 'Clash', isGroup: false }];
+    const providers = [fakeProvider('grokbot', main, calls), fakeProvider('dots', DOTS, calls)];
+    const fresh = await openComposite(providers, 'grokbot', {});
+    await fresh.getTranscript('dots:room');
+    const client = await openComposite(providers, 'grokbot', {});
+    const roster = await client.listAgents();
+    assert.deepEqual(roster.map((agent) => [agent.id, agent.name]), [['dots:x', 'X'], ['dots:d1', 'Clash'], ['dots:room', 'Room']]);
+    await client.getTranscript('dots:x');
+    await client.getTranscript('dots:d1');
+    await client.getTranscript('dots:room');
+    assert.deepEqual(calls.map(([id, , agentId]) => [id, agentId]), [
+        ['grokbot', 'dots:room'], // before the first roster, unknown ids go to the default provider
+        ['grokbot', 'dots:x'],
+        ['grokbot', 'dots:d1'],
+        ['dots', 'room'],
+    ]);
+});
+
+test('provider ids containing ":" are rejected at registration', () => {
+    assert.equal(checkProviderIds(PROVIDERS), PROVIDERS);
+    assert.throws(() => checkProviderIds([{ id: 'bad:id', label: 'Bad', open: async () => ({}) }]), /Invalid provider id "bad:id"/);
 });
 
 test('failing secondary provider is omitted and the rest keep working', async () => {

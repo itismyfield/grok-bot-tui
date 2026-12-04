@@ -1,11 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { setImmediate as tick } from 'node:timers/promises';
 import { dotsProvider, parseDotsFile } from '../src/providers/dots.js';
 import { openHostClient } from '../src/client/factory.js';
 import { HostClientError } from '../src/client/types.js';
+import { HttpHostClient } from '../src/client/host.js';
 
 function tempFile(t) {
     const dir = mkdtempSync(join(tmpdir(), 'grok-dots-test-'));
@@ -48,7 +50,7 @@ test('parses lines in order, skipping malformed ones and repeated ids', () => {
         JSON.stringify({ v: 1, id: 'badrole', ts: '2026-12-04T10:00:00+09:00', from: 'dots', role: 'system', text: 'x' }),
         '',
         line('a3', 'user', 'last'),
-    ].join('\n'));
+    ].join('\n') + '\n');
     assert.deepEqual(turns.map((turn) => turn.id), ['a1', 'a2', 'a3']);
     assert.deepEqual(turns[0], { id: 'a1', role: 'user', speaker: 'you', text: '질문', timestampMs: Date.parse('2026-12-04T01:00:00Z') });
     assert.equal(turns[1].text, 'answer');
@@ -81,6 +83,7 @@ test('send appends the user line first, then relays the exact prompt to 가붕�
     assert.equal(rec.from, 'me');
     assert.equal(rec.role, 'user');
     assert.equal(rec.text, '안녕 dots');
+    assert(readFileSync(file, 'utf8').endsWith('}\n'));
     assert.match(rec.ts, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+09:00$/);
     assert(Math.abs(Date.parse(rec.ts) - before) < 5000);
     assert.match(rec.id, /^dr-\d{8}-\d{6}-[0-9a-f]{4}$/);
@@ -105,6 +108,50 @@ test('missing relay bot or failed relay surfaces an error and keeps the user lin
     await assert.rejects(broken.sendPrompt({ agentId: 'dots', prompt: 'again' }), /gateway down/);
     assert.equal(failing.sent.length, 1);
     assert.deepEqual(fileLines(file).map((rec) => rec.text), ['lost?', 'again']);
+});
+
+test('a trailing line without its newline is ignored until the newline arrives', async (t) => {
+    const file = tempFile(t);
+    mkdirSync(dirname(file));
+    writeFileSync(file, line('p1', 'user', 'done') + '\n' + line('p2', 'assistant', 'still writing'));
+    const client = await dotsProvider.open({ env: { GROK_TUI_DOTS_FILE: file } });
+    assert.deepEqual((await client.getTranscript('dots')).map((turn) => turn.id), ['p1']);
+    appendFileSync(file, '\n');
+    assert.deepEqual((await client.getTranscript('dots')).map((turn) => turn.id), ['p1', 'p2']);
+});
+
+test('aborting a dots send never interrupts the shared relay bot', async (t) => {
+    const file = tempFile(t);
+    const methods = [];
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    // Real HttpHostClient over a fake fetch: it interrupts on abort only if given the signal.
+    const grokbot = new HttpHostClient({ gatewayUrl: 'http://127.0.0.1:9', token: 'fixture', fetch: async (url) => {
+        const method = String(url).split('/api/')[1];
+        methods.push(method);
+        if (method === 'listAgents') return Response.json({ agents: [{ id: 'gb-1', name: '가붕이' }] });
+        if (method === 'sendPrompt') { await gate; return Response.json({ accepted: true }); }
+        return Response.json({ hadActiveRun: true });
+    } });
+    const client = await dotsProvider.open({ env: { GROK_TUI_DOTS_FILE: file }, defaultClient: grokbot });
+    const controller = new AbortController();
+    const sending = client.sendPrompt({ agentId: 'dots', prompt: 'long task', wait: false, signal: controller.signal });
+    while (!methods.includes('sendPrompt')) await tick();
+    controller.abort();
+    release();
+    assert.equal((await sending).status, 'idle');
+    await tick();
+    assert.deepEqual(methods, ['listAgents', 'sendPrompt']);
+});
+
+test('a relay that is not accepted surfaces an error and keeps the user line', async (t) => {
+    const file = tempFile(t);
+    const grokbot = fakeGrokbot(file);
+    grokbot.sendPrompt = async () => ({ accepted: false, status: 'idle', elapsedMs: 0 });
+    const client = await dotsProvider.open({ env: { GROK_TUI_DOTS_FILE: file }, defaultClient: grokbot });
+    await assert.rejects(client.sendPrompt({ agentId: 'dots', prompt: 'refused' }),
+        (err) => err instanceof HostClientError && /did not accept/.test(err.message) && /but not delivered/.test(err.message));
+    assert.deepEqual(fileLines(file).map((rec) => rec.text), ['refused']);
 });
 
 test('image attachments are rejected before anything is written', async (t) => {

@@ -67,8 +67,17 @@ import { mockProvider } from "./mock.js";
  * @property {number} elapsedMs
  */
 
+/** Throws on a provider id containing ":", which would make composite ids ambiguous. */
+export function checkProviderIds(providers) {
+    for (const provider of providers) {
+        if (typeof provider.id !== "string" || !provider.id || provider.id.includes(":"))
+            throw new Error(`Invalid provider id "${provider.id}": use a non-empty id without ":".`);
+    }
+    return providers;
+}
+
 /** @type {Provider[]} Register new providers here. */
-export const PROVIDERS = [grokbotProvider, mockProvider, dotsProvider];
+export const PROVIDERS = checkProviderIds([grokbotProvider, mockProvider, dotsProvider]);
 
 export const PROVIDERS_ENV_KEY = "GROK_TUI_PROVIDERS";
 

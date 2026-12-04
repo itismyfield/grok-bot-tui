@@ -137,8 +137,12 @@ The JSDoc typedefs in `src/providers/index.js` are the reference. Throw
   reply times, image paths and the roster cache carry over unchanged.
 - Agents of any other provider are shown as `<providerId>:<id>`; `memberIds`,
   `members[].id` and turn `speakerId` get the same prefix. The composite client
-  (`src/providers/composite.js`) routes calls by that prefix and strips it, so a
-  provider only ever sees its own ids.
+  (`src/providers/composite.js`) remembers which provider listed each id and
+  routes calls there with the original id, so a provider only ever sees its own
+  ids. Ids not listed yet (before the first roster) go to the default provider.
+- A default-provider id that happens to look prefixed (say `dots:x`) stays with
+  the default provider. If another provider's prefixed id equals a default id,
+  that other row is skipped.
 - With only the default provider open, the TUI gets that provider's client
   directly, so behavior is the same as a single-provider build.
 - If the default provider fails to open or list, the error screen appears as
@@ -148,7 +152,8 @@ The JSDoc typedefs in `src/providers/index.js` are the reference. Throw
 ### Adding a provider
 
 1. Create `src/providers/<id>.js` exporting a provider object. Use a lowercase
-   `id` without `:`; it is both the env name and the agent id prefix. Put a large
+   `id` without `:` (registration rejects `:`); it is both the env name and the
+   agent id prefix. Put a large
    transport in `src/client/` and keep the provider module thin.
 2. Register it in `PROVIDERS` in `src/providers/index.js`.
 3. Enable it: `GROK_TUI_PROVIDERS=grokbot,<id> npm start`.
@@ -179,8 +184,10 @@ the TUI appends your prompts. Each line is one UTF-8 JSON object:
 | `ref` | no | Free-form reference |
 | `attachments` | no | `[{ "path": "/Users/…/.grokbot/inbox/dots-files/<name>", "mime": "image/png" }]`, shown as images |
 
-Malformed lines are skipped. The chat's normal polling re-reads the file, so new
-replies appear without a file watcher.
+Only newline-terminated lines are read, so a line the writer is still
+appending appears once its newline lands. Malformed lines are skipped. The
+chat's normal polling re-reads the file, so new replies appear without a file
+watcher. The TUI writes each line, newline included, in a single append.
 
 Sending a prompt:
 
@@ -189,9 +196,12 @@ Sending a prompt:
 3. Send `[dots-relay id=<relay id>] <text>` to the Grok Bot bot named `가붕이`
    (`GROK_TUI_DOTS_RELAY_BOT` overrides) through the open Grok Bot client,
    without waiting for a reply. The answer arrives later as a `from: "dots"` line.
+   Ctrl+C does not cancel this short relay send, because cancelling would
+   interrupt whatever `가붕이` is running.
 
-If the relay bot is missing or the send fails, the error is shown and the user
-line stays in the file; nothing is retried. Image attachments are rejected.
+If the relay bot is missing, the send fails or the relay is not accepted, the
+error is shown and the user line stays in the file; nothing is retried. Image
+attachments are rejected.
 `interrupt` does nothing.
 
 ## Development

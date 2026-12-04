@@ -27,16 +27,21 @@ function stripTurns(prefix, turns) {
 
 /**
  * One roster over several providers. Default-provider agent ids pass through
- * unchanged; other providers' ids become `<providerId>:<id>` and route back by prefix.
+ * unchanged; other providers' ids become `<providerId>:<id>`, routed via the last roster.
  */
 export class CompositeHostClient {
     source = "composite";
     rosterCacheKey;
     #members;
     #defaultId;
+    /** Composite id -> { member, localId } from listAgents; kept across lists so a briefly failing provider still routes. */
+    #routes = new Map();
     /** @param {{ id: string, client: import("./index.js").HostClient }[]} members */
     constructor(members, defaultId) {
-        this.#members = members.map((member) => ({ ...member, prefix: member.id === defaultId ? "" : `${member.id}:` }));
+        // Default first so listAgents keeps its rows and skips colliding secondary rows.
+        this.#members = members
+            .map((member) => ({ ...member, prefix: member.id === defaultId ? "" : `${member.id}:` }))
+            .sort((a, b) => Number(Boolean(a.prefix)) - Number(Boolean(b.prefix)));
         this.#defaultId = defaultId;
         const base = members.find((member) => member.id === defaultId)?.client.rosterCacheKey;
         // Own cache file per provider set so the default-only cache is never mixed.
@@ -44,24 +49,40 @@ export class CompositeHostClient {
             this.rosterCacheKey = [base, ...this.#members.filter((member) => member.prefix).map((member) => member.id)].join("-");
     }
     #route(agentId) {
-        const member = this.#members.find((row) => row.prefix && agentId.startsWith(row.prefix))
-            ?? this.#members.find((row) => !row.prefix);
+        const known = this.#routes.get(agentId);
+        if (known)
+            return known;
+        // Not listed yet (e.g. before the first roster): ids belong to the default provider.
+        const member = this.#members.find((row) => !row.prefix);
         if (!member)
             throw new HostClientError("unknown", `No provider for agent "${agentId}".`);
-        return { member, localId: agentId.slice(member.prefix.length) };
+        return { member, localId: agentId };
     }
     async listAgents() {
         const lists = await Promise.all(this.#members.map(async (member) => {
             try {
-                return (await member.client.listAgents()).map((agent) => prefixAgent(member.prefix, agent));
+                return { member, agents: await member.client.listAgents() };
             }
             catch (err) {
                 if (member.id === this.#defaultId)
                     throw err;
-                return []; // A failing secondary provider only hides its own bots.
+                return { member, agents: [] }; // A failing secondary provider only hides its own bots.
             }
         }));
-        return lists.flat();
+        const routes = new Map();
+        const rows = [];
+        for (const { member, agents } of lists) {
+            for (const agent of agents) {
+                const row = prefixAgent(member.prefix, agent);
+                if (routes.has(row.id))
+                    continue;
+                routes.set(row.id, { member, localId: agent.id });
+                rows.push(row);
+            }
+        }
+        for (const [id, route] of routes)
+            this.#routes.set(id, route);
+        return rows;
     }
     async getTranscript(agentId, limit, options) {
         const { member, localId } = this.#route(agentId);
