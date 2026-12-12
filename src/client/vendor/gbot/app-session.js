@@ -301,6 +301,7 @@ export function loadGrokBotGatewaySession({
   appData,
   getKeychainPassword = readKeychainPassword,
   unprotectData = unprotectWithDpapi,
+  now = Date.now,
 } = {}) {
   if (!SUPPORTED_PLATFORMS.has(platform)) return null;
 
@@ -318,6 +319,10 @@ export function loadGrokBotGatewaySession({
       "Decrypted Grok Bot gateway descriptor is incomplete.",
     );
   }
+
+  // The desktop app stops trusting a saved route once its refresh time passes
+  // (the proxy then answers 404); fall through to EnsureSandBox like it does.
+  if (typeof descriptor.authorizationRefreshAtMs === "number" && now() >= descriptor.authorizationRefreshAtMs) return null;
 
   return {
     gatewayUrl: String(descriptor.baseUrl).replace(/\/$/, ""),
