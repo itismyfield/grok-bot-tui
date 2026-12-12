@@ -17,11 +17,11 @@ function encrypt(text) {
     return Buffer.concat([Buffer.from('v10'), cipher.update(text, 'utf8'), cipher.final()]).toString('base64');
 }
 
-function fixtureHome() {
+function fixtureHome(extra = {}) {
     const home = mkdtempSync(join(tmpdir(), 'grok-reconnect-'));
     const dir = join(home, 'Library/Application Support/Grok Bot');
     mkdirSync(dir, { recursive: true });
-    const descriptor = { baseUrl: 'http://127.0.0.1:9', token: 'desktop-token', headers: { 'x-anyrun-port-token': 'port-token' } };
+    const descriptor = { baseUrl: 'http://127.0.0.1:9', token: 'desktop-token', headers: { 'x-anyrun-port-token': 'port-token' }, ...extra };
     writeFileSync(join(dir, 'gateway-descriptor.json'), JSON.stringify({ version: 4, entries: { a: { savedAtMs: 1, encrypted: encrypt(JSON.stringify(descriptor)) } } }));
     const accounts = { active: 'acct', accounts: { acct: { 'cursor-access-token': encrypt('access-token') } } };
     writeFileSync(join(dir, 'sand-secrets.json'), JSON.stringify({ 'cursor-accounts': JSON.stringify(accounts) }));
@@ -51,4 +51,27 @@ test('after waking a hibernated pod the retry uses the EnsureSandBox route and i
     } finally {
         globalThis.fetch = realFetch;
     }
+});
+
+test('a saved desktop route past its refresh time is skipped for a fresh EnsureSandBox route', async () => {
+    const appSessionOptions = { home: fixtureHome({ authorizationRefreshAtMs: 1000 }), platform: 'darwin', getKeychainPassword: () => PASSWORD, now: () => 2000 };
+    const seen = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+        seen.push(new URL(url).pathname);
+        return new Response(JSON.stringify({ gatewayUrl: 'http://127.0.0.1:10', gatewayToken: 'fresh-token', gatewayPortToken: 'fresh-port' }), { status: 200 });
+    };
+    try {
+        const session = await connectGateway({ appSessionOptions });
+        assert.equal(session.gatewayUrl, 'http://127.0.0.1:10');
+        assert.deepEqual(seen, ['/aiserver.v1.GrokBotService/EnsureSandBox']);
+    } finally {
+        globalThis.fetch = realFetch;
+    }
+});
+
+test('a saved desktop route before its refresh time is still used', async () => {
+    const appSessionOptions = { home: fixtureHome({ authorizationRefreshAtMs: 3000 }), platform: 'darwin', getKeychainPassword: () => PASSWORD, now: () => 2000 };
+    const session = await connectGateway({ appSessionOptions });
+    assert.equal(session.gatewayUrl, 'http://127.0.0.1:9');
 });
