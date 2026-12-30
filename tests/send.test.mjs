@@ -90,6 +90,7 @@ test('read returns only the matching completed message even while the bot is run
     const other = { kind: 'message', fromUser: { name: 'someone' }, content: 'private' };
     assert.deepEqual(read([...turns, other, { ...reply, content: 'private answer' }]), { state: 'final', reply: 'result' });
     assert.deepEqual(read([question, other, reply]), { state: 'unknown' });
+    assert.equal(read([question, updates[0], other, reply]).reply, undefined);
     assert.deepEqual(read([question, question, reply]), { state: 'unknown' });
     for (const status of [{ isRunning: true }, { isComposingMessage: true }, { isRunning: null }])
         assert.deepEqual(read(turns, status), { state: 'final', reply: 'result' });
