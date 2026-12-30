@@ -17,7 +17,8 @@ async function resolveBot(client, agent) {
 export async function sendOnce({ agent, text, open = openGbotHostClient, tracked = false }) {
     const client = await open();
     const bot = await resolveBot(client, agent);
-    if (tracked && (bot.isGroup || bot.isRunning !== false || bot.isComposingMessage))
+    if (tracked && !bot.isGroup && (bot.isRunning || bot.isComposingMessage)) return null;
+    if (tracked && (bot.isGroup || bot.isRunning !== false))
         throw new Error("Use an idle individual bot.");
     let sent;
     try {
@@ -45,23 +46,27 @@ async function readReply(client, agent, after) {
     const tail = turns.slice(turns.indexOf(marks[0]) + 1);
     const next = tail.findIndex(t => t.role === 'user');
     if (next === 0) return { state: 'unknown' };
+    const messages = next < 0 ? tail : tail.slice(0, next);
+    const fromBot = t => t.role === 'assistant' && (!t.speakerId || t.speakerId === bot.id);
+    for (const message of messages) {
+        if (message.streaming || !fromBot(message)) continue;
+        const lines = message.text.trimEnd().split(/\r?\n/);
+        if (lines.pop() !== `[final:${after}]`) continue;
+        const reply = lines.join('\n').trimEnd();
+        return reply.trim() ? { state: 'final', reply } : { state: 'invalid' };
+    }
+    const last = messages.at(-1);
+    if (last?.streaming) return { state: 'progress' };
+    if (last && !fromBot(last)) return { state: 'unknown' };
     const current = (await client.listAgents()).find(row => row.id === bot.id);
     if (bot.isRunning || bot.isComposingMessage || current?.isRunning || current?.isComposingMessage)
         return { state: 'progress' };
     if (bot.isRunning !== false || current?.isRunning !== false) return { state: 'unknown' };
-    if (!tail.length) return { state: 'idle' };
-    const last = next < 0 ? tail.at(-1) : tail[next - 1];
-    if (last.streaming) return { state: 'progress' };
-    if (last.role !== 'assistant' || (last.speakerId && last.speakerId !== bot.id)) return { state: 'unknown' };
-    const lines = last.text.trimEnd().split(/\r?\n/);
-    const marker = lines.pop();
-    if (marker !== `[final:${after}]`) {
-        if (/^\[final:[a-zA-Z0-9][a-zA-Z0-9_-]*\]$/.test(marker)) return { state: 'unknown' };
-        const fingerprint = createHash('sha256').update(JSON.stringify([after, last.id, last.text])).digest('hex');
-        return { state: 'unmarked', fingerprint };
-    }
-    const reply = lines.join('\n').trimEnd();
-    return reply.trim() ? { state: 'final', reply } : { state: 'invalid' };
+    if (!last) return { state: 'idle' };
+    const marker = last.text.trimEnd().split(/\r?\n/).at(-1);
+    if (/^\[final:[a-zA-Z0-9][a-zA-Z0-9_-]*\]$/.test(marker)) return { state: 'unknown' };
+    const fingerprint = createHash('sha256').update(JSON.stringify([after, last.id, last.text])).digest('hex');
+    return { state: 'unmarked', fingerprint };
 }
 
 async function mockClient(agent, read) {
@@ -114,8 +119,8 @@ export async function main(args, command = 'send') {
     }
     try {
         const bot = await sendOnce({ agent, text: text.trimEnd(), open, tracked: json });
-        if (!bot) return 75;
-        console.log(json ? '{"state":"accepted"}' : `sent to ${bot.name}`);
+        if (bot === undefined) return 75;
+        console.log(json ? JSON.stringify({ state: bot === null ? 'busy' : 'accepted' }) : `sent to ${bot.name}`);
         return 0;
     } catch (error) {
         if (!json) throw error;

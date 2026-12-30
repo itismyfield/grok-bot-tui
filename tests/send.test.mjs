@@ -49,7 +49,20 @@ test('bad or repeated options exit 2 before sending', async () => {
     }
 });
 
-test('read returns only the marked final answer of an idle bot', async () => {
+test('tracked send reports busy only before transmission', async () => {
+    const send = (status, sendPrompt = assert.fail) => sendOnce({
+        agent: 'Ada', text: 'find', tracked: true,
+        open: async () => ({ listAgents: async () => [{ id: 'Ada', ...status }], sendPrompt }),
+    });
+    assert.equal(await send({ isRunning: true }), null);
+    assert.equal(await send({ isRunning: false, isComposingMessage: true }), null);
+    await assert.rejects(send({ isGroup: true, isRunning: true }), /individual/);
+    await assert.rejects(send({}), /idle/);
+    assert.equal(await send({ isRunning: false }, async () => { throw Error('busy'); }), undefined);
+    await assert.rejects(send({ isRunning: false }, async () => ({ accepted: false, status: 'busy' })), /did not accept/);
+});
+
+test('read returns only the matching completed message even while the bot is running', async () => {
     const { spawnSync } = await import('node:child_process');
     const read = (entries, status = {}) => {
         const child = spawnSync(process.execPath, ['bin/grok.js', 'read', '--mock', '--agent', 'Ada', '--after', 'test', '--json'], {
@@ -60,7 +73,8 @@ test('read returns only the marked final answer of an idle bot', async () => {
     };
     const question = { role: 'user', content: 'read only\n[request:test]\nfind X' };
     const reply = { role: 'assistant', content: 'result\n[final:test]' };
-    const turns = [{ role: 'assistant', content: 'old' }, question, { role: 'assistant', content: 'searching' }, reply];
+    const updates = ['searching', 'reading', 'checking', 'writing'].map(content => ({ role: 'assistant', content }));
+    const turns = [{ role: 'assistant', content: 'old' }, question, ...updates, reply];
     assert.deepEqual(read(turns), { state: 'final', reply: 'result' });
     assert.deepEqual(read([question]), { state: 'idle' });
     assert.deepEqual(read([question], { isRunning: true }), { state: 'progress' });
@@ -71,18 +85,18 @@ test('read returns only the marked final answer of an idle bot', async () => {
     assert.deepEqual(read(turns.slice(0, -1)), interim);
     assert.notEqual(read([question, { ...reply, content: 'reading' }]).fingerprint, interim.fingerprint);
     assert.equal(read([question, { ...reply, content: 'result\n[final:te' }]).state, 'unmarked');
-    assert.deepEqual(read([...turns, { ...reply, streaming: true }]), { state: 'progress' });
+    assert.deepEqual(read([...turns, ...updates]), { state: 'final', reply: 'result' });
     assert.deepEqual(read([question, { ...reply, content: '[final:test]' }]), { state: 'invalid' });
     const other = { kind: 'message', fromUser: { name: 'someone' }, content: 'private' };
     assert.deepEqual(read([...turns, other, { ...reply, content: 'private answer' }]), { state: 'final', reply: 'result' });
     assert.deepEqual(read([question, other, reply]), { state: 'unknown' });
     assert.deepEqual(read([question, question, reply]), { state: 'unknown' });
-    assert.deepEqual(read(turns, { isRunning: true }), { state: 'progress' });
-    assert.deepEqual(read(turns, { isComposingMessage: true }), { state: 'progress' });
+    for (const status of [{ isRunning: true }, { isComposingMessage: true }, { isRunning: null }])
+        assert.deepEqual(read(turns, status), { state: 'final', reply: 'result' });
     assert.deepEqual(read([question, { ...reply, streaming: true }]), { state: 'progress' });
     assert.deepEqual(read([reply]), { state: 'missing' });
     assert.deepEqual(read([question, { role: 'user', content: 'private' }, reply]), { state: 'unknown' });
     assert.deepEqual(read([question, { ...reply, content: 'late\n[final:previous]' }]), { state: 'unknown' });
     assert.deepEqual(read([question, { ...reply, fromAgent: {id:'another'} }]), { state: 'unknown' });
-    assert.deepEqual(read(turns, { isRunning: null }), { state: 'unknown' });
+    assert.deepEqual(read([question], { isRunning: null }), { state: 'unknown' });
 });
