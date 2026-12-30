@@ -375,7 +375,7 @@ export function imagesFromHostEntry(value) {
     }));
 }
 function roleFromEntry(entry, speaker) {
-    if (entry.role === "user" || speaker === "user" || entry.kind === "user-attachment")
+    if (entry.role === "user" || entry.fromUser || speaker === "user" || entry.kind === "user-attachment")
         return "user";
     if (entry.role === "system")
         return "system";

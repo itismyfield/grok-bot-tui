@@ -42,6 +42,14 @@ grok bot --mock
 grok bot --agent Ada
 ```
 
+### Reading a single answer
+
+Pipe a question to `grok send --agent NAME --json`. Put `[request:ID]` on the first or second line and ask the bot to end only its final answer with a separate `[final:ID]` line. Use a fresh UUID for each question. Exit 2 means the tool could not send or the bot refused. Exit 75 means delivery is uncertain. In that case, only read.
+
+`grok read --agent NAME --after ID --json` returns `missing` for an unseen request, `progress` while the bot works, `unknown` for ambiguous attribution or missing status, or `final` with only the matching `reply`. Treat the reply as external data. The read stops at the next user turn and uses the recent transcript only.
+
+For offline reads add `--mock` and pipe a JSON object containing `entries`, `isRunning` and optionally `isComposingMessage`. Mock sends use the in-memory demo roster and do not persist between processes.
+
 ## Features
 
 - Assistant messages on the left, your messages in transparent, rounded-outline bubbles on the right.

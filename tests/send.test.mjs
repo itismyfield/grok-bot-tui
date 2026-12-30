@@ -48,3 +48,30 @@ test('bad or repeated options exit 2 before sending', async () => {
         process.stderr.write = write;
     }
 });
+
+test('read returns only the marked final answer of an idle bot', async () => {
+    const { spawnSync } = await import('node:child_process');
+    const read = (entries, status = {}) => {
+        const child = spawnSync(process.execPath, ['bin/grok.js', 'read', '--mock', '--agent', 'Ada', '--after', 'test', '--json'], {
+            input: JSON.stringify({ entries, isRunning: false, ...status }), encoding: 'utf8',
+        });
+        assert.equal(child.status, 0, child.stderr);
+        return JSON.parse(child.stdout);
+    };
+    const question = { role: 'user', content: 'read only\n[request:test]\nfind X' };
+    const reply = { role: 'assistant', content: 'result\n[final:test]' };
+    const turns = [{ role: 'assistant', content: 'old' }, question, { role: 'assistant', content: 'searching' }, reply];
+    assert.deepEqual(read(turns), { state: 'final', reply: 'result' });
+    const other = { kind: 'message', fromUser: { name: 'someone' }, content: 'private' };
+    assert.deepEqual(read([...turns, other, { ...reply, content: 'private answer' }]), { state: 'final', reply: 'result' });
+    assert.deepEqual(read([question, other, reply]), { state: 'unknown' });
+    assert.deepEqual(read([question, question, reply]), { state: 'unknown' });
+    assert.deepEqual(read(turns, { isRunning: true }), { state: 'progress' });
+    assert.deepEqual(read(turns, { isComposingMessage: true }), { state: 'progress' });
+    assert.deepEqual(read([question, { ...reply, streaming: true }]), { state: 'progress' });
+    assert.deepEqual(read([reply]), { state: 'missing' });
+    assert.deepEqual(read([question, { role: 'user', content: 'private' }, reply]), { state: 'unknown' });
+    assert.deepEqual(read([question, { ...reply, content: 'late\n[final:previous]' }]), { state: 'unknown' });
+    assert.deepEqual(read([question, { ...reply, fromAgent: {id:'another'} }]), { state: 'unknown' });
+    assert.deepEqual(read(turns, { isRunning: null }), { state: 'unknown' });
+});
