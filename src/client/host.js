@@ -80,7 +80,7 @@ export class HttpHostClient {
     async getTranscript(agentId, limit = DEFAULT_TRANSCRIPT_LIMIT, options = {}) {
         try {
             const payload = await this.#call("getAgentTranscriptTail", { id: agentId, limit });
-            const turns = turnsFromHostTranscript(payload);
+            const turns = turnsFromHostTranscript(payload, options);
             if (options.hydrate === false)
                 return turns;
             return await this.hydrateTranscript(agentId, turns);

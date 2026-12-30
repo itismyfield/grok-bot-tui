@@ -62,6 +62,17 @@ test('read returns only the marked final answer of an idle bot', async () => {
     const reply = { role: 'assistant', content: 'result\n[final:test]' };
     const turns = [{ role: 'assistant', content: 'old' }, question, { role: 'assistant', content: 'searching' }, reply];
     assert.deepEqual(read(turns), { state: 'final', reply: 'result' });
+    assert.deepEqual(read([question]), { state: 'idle' });
+    assert.deepEqual(read([question], { isRunning: true }), { state: 'progress' });
+    const interim = read(turns.slice(0, -1));
+    assert.equal(interim.state, 'unmarked');
+    assert.equal(interim.reply, undefined);
+    assert.ok(interim.fingerprint);
+    assert.deepEqual(read(turns.slice(0, -1)), interim);
+    assert.notEqual(read([question, { ...reply, content: 'reading' }]).fingerprint, interim.fingerprint);
+    assert.equal(read([question, { ...reply, content: 'result\n[final:te' }]).state, 'unmarked');
+    assert.deepEqual(read([...turns, { ...reply, streaming: true }]), { state: 'progress' });
+    assert.deepEqual(read([question, { ...reply, content: '[final:test]' }]), { state: 'invalid' });
     const other = { kind: 'message', fromUser: { name: 'someone' }, content: 'private' };
     assert.deepEqual(read([...turns, other, { ...reply, content: 'private answer' }]), { state: 'final', reply: 'result' });
     assert.deepEqual(read([question, other, reply]), { state: 'unknown' });

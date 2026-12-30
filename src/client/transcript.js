@@ -381,12 +381,16 @@ function roleFromEntry(entry, speaker) {
         return "system";
     return "assistant";
 }
-export function parseHostTranscript(payload) {
+export function parseHostTranscript(payload, { includeStreaming = false } = {}) {
     const entries = entriesFromTranscriptPayload(payload);
     const turns = [];
     entries.forEach((raw, index) => {
         const entry = unwrapEntry(raw);
         const rec = isRecord(entry) ? entry : {};
+        if (includeStreaming && rec.streaming === true) {
+            turns.push({ role: roleFromEntry(rec, speakerFromEntry(rec).speaker), text: "", streaming: true });
+            return;
+        }
         const text = isRecord(entry) ? textFromHostEntry(rec) : undefined;
         const images = imagesFromHostEntry(raw);
         if (text != null) {
@@ -425,8 +429,8 @@ export function parseHostTranscript(payload) {
     });
     return turns;
 }
-export function turnsFromHostTranscript(payload) {
-    return parseHostTranscript(payload);
+export function turnsFromHostTranscript(payload, options) {
+    return parseHostTranscript(payload, options);
 }
 export function lastAssistantText(turns) {
     for (let i = turns.length - 1; i >= 0; i -= 1) {

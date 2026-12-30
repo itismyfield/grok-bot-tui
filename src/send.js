@@ -1,5 +1,6 @@
 // Non-interactive send through the same desktop gateway session the TUI uses, for agents and scripts.
 import { openGbotHostClient } from "./client/gbot-bridge.js";
+import { createHash } from "node:crypto";
 
 const USAGE = "Usage: grok send --agent NAME [-m TEXT] [--json] [--mock] (stdin if no -m)\n       grok read --agent NAME --after ID --json [--mock]";
 
@@ -37,7 +38,7 @@ async function readStdin() {
 
 async function readReply(client, agent, after) {
     const bot = await resolveBot(client, agent);
-    const turns = await client.getTranscript(bot.id);
+    const turns = await client.getTranscript(bot.id, undefined, { includeStreaming: true });
     const marks = turns.filter(t => t.role === 'user' && t.text.split(/\r?\n/, 2).includes(`[request:${after}]`));
     if (!marks.length) return { state: 'missing' };
     if (marks.length !== 1 || bot.isGroup) return { state: 'unknown' };
@@ -48,13 +49,19 @@ async function readReply(client, agent, after) {
     if (bot.isRunning || bot.isComposingMessage || current?.isRunning || current?.isComposingMessage)
         return { state: 'progress' };
     if (bot.isRunning !== false || current?.isRunning !== false) return { state: 'unknown' };
-    if (!tail.length) return { state: 'progress' };
+    if (!tail.length) return { state: 'idle' };
     const last = next < 0 ? tail.at(-1) : tail[next - 1];
+    if (last.streaming) return { state: 'progress' };
+    if (last.role !== 'assistant' || (last.speakerId && last.speakerId !== bot.id)) return { state: 'unknown' };
     const lines = last.text.trimEnd().split(/\r?\n/);
-    if (last.role !== 'assistant' || (last.speakerId && last.speakerId !== bot.id)
-        || lines.pop() !== `[final:${after}]`) return { state: 'unknown' };
+    const marker = lines.pop();
+    if (marker !== `[final:${after}]`) {
+        if (/^\[final:[a-zA-Z0-9][a-zA-Z0-9_-]*\]$/.test(marker)) return { state: 'unknown' };
+        const fingerprint = createHash('sha256').update(JSON.stringify([after, last.id, last.text])).digest('hex');
+        return { state: 'unmarked', fingerprint };
+    }
     const reply = lines.join('\n').trimEnd();
-    return reply.trim() ? { state: 'final', reply } : { state: 'unknown' };
+    return reply.trim() ? { state: 'final', reply } : { state: 'invalid' };
 }
 
 async function mockClient(agent, read) {
@@ -67,7 +74,7 @@ async function mockClient(agent, read) {
     const { turnsFromHostTranscript } = await import('./client/transcript.js');
     const data = JSON.parse(await readStdin());
     const agents = [{ id: agent, name: agent, isRunning: data.isRunning, isComposingMessage: data.isComposingMessage }];
-    return new MockHostClient({ agents, transcripts: { [agent]: turnsFromHostTranscript(data) } });
+    return new MockHostClient({ agents, transcripts: { [agent]: turnsFromHostTranscript(data, { includeStreaming: true }) } });
 }
 
 export async function main(args, command = 'send') {
