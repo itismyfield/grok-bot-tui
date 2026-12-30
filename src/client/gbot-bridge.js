@@ -42,8 +42,8 @@ export async function openGbotHostClient() {
         fetch: createBridgeFetch(session),
     });
     const getTranscript = client.getTranscript.bind(client);
-    client.getTranscript = async (agentId, limit) => restoreImagePaths(agentId,
-        await getTranscript(agentId, limit, {hydrate:false}));
+    client.getTranscript = async (agentId, limit, options) => restoreImagePaths(agentId,
+        await getTranscript(agentId, limit, {...options, hydrate:false}));
     const send = client.sendPrompt.bind(client);
     client.sendPrompt = async input => {
         const attachments = input.images?.length ? await uploadImages(input.agentId,input.images,input.signal) : {};
